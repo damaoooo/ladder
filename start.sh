@@ -1,5 +1,38 @@
 #!/bin/bash
 
+# 历史由父 shell 管理，所以过滤规则必须通过 source 加载。
+if [[ ${1-} == --private-history ]]; then
+    if [[ -n ${BASH_VERSION-} && ${BASH_SOURCE[0]} != "$0" ]]; then
+        # HISTIGNORE 使用冒号分隔 glob 规则，保留用户已有的规则。
+        _ladder_history_rules=$'*start.sh*[ \t]-p[ \t]*:*start.sh*[ \t]--password[ \t]*:*start.sh*[ \t]--password=*'
+        if [[ :${HISTIGNORE-}: != *":${_ladder_history_rules}:"* ]]; then
+            HISTIGNORE="${HISTIGNORE:+${HISTIGNORE}:}${_ladder_history_rules}"
+        fi
+        unset _ladder_history_rules
+        return 0
+    fi
+    if [[ -n ${ZSH_VERSION-} && ${ZSH_EVAL_CONTEXT-} == *:file ]]; then
+        _ladder_filter_history() {
+            emulate -L zsh
+            local word saw_script=0
+            local -a words
+            words=( "${(@z)1}" )
+            for word in "${words[@]}"; do
+                case "${(Q)word}" in
+                    start.sh|*/start.sh) saw_script=1 ;;
+                    -p|--password|--password=*) (( saw_script )) && return 1 ;;
+                esac
+            done
+            return 0
+        }
+        autoload -Uz add-zsh-hook
+        add-zsh-hook zshaddhistory _ladder_filter_history
+        return $?
+    fi
+    echo "请在当前 Bash 或 zsh 中运行 source ./start.sh --private-history" >&2
+    return 2 2>/dev/null || exit 2
+fi
+
 # 添加颜色变量
 RED="\e[31m"           # 红色
 GREEN="\e[32m"         # 绿色
@@ -18,9 +51,45 @@ apt_get() {
     apt-get -o DPkg::Lock::Timeout=600 "$@"
 }
 
-if [ `whoami` != "root" ];then
+usage() {
+    echo "用法: bash start.sh [-d 域名 -p 密码]"
+    echo "Bash 或 zsh 用户可先运行 source ./start.sh --private-history，跳过保存带密码的启动命令。"
+    echo "无参数时交互输入。可用 --dns_name 和 --password 指定长选项。"
+}
+
+argument_error() {
+    echo "$1" >&2
+    usage >&2
+    exit 2
+}
+
+non_interactive=false
+DNS_FULL_NAME=''
+password=''
+if (( $# > 0 )); then
+    non_interactive=true
+    while (( $# > 0 )); do
+        case "$1" in
+            -h|--help) usage; exit 0 ;;
+            -d|--dns_name|-p|--password)
+                [[ $# -ge 2 && -n $2 && $2 != -* ]] || argument_error "$1 缺少参数值"
+                case "$1" in
+                    -d|--dns_name) DNS_FULL_NAME=$2 ;;
+                    -p|--password) password=$2 ;;
+                esac
+                shift 2
+                ;;
+            --dns_name=*) DNS_FULL_NAME=${1#*=}; shift ;;
+            --password=*) password=${1#*=}; shift ;;
+            *) argument_error "无法识别的参数" ;;
+        esac
+    done
+    [[ -n $DNS_FULL_NAME && -n $password ]] || argument_error "非交互模式需要域名和密码"
+fi
+
+if (( EUID != 0 )); then
     print_message "Please run this script as root user!" "$RED"
-	exit
+    exit 1
 fi
 
 if command -v docker &> /dev/null; then
@@ -59,14 +128,19 @@ PIP_BREAK_SYSTEM_PACKAGES=1 pip3 install -r ./requirements.txt
 
 
 
-read -p "Enter the DNS Full Name(aaa.bbb.ccc): " DNS_FULL_NAME
+ladder_args=()
+if [[ $non_interactive == true ]]; then
+    ladder_args+=("--password=$password")
+else
+    read -p "Enter the DNS Full Name(aaa.bbb.ccc): " DNS_FULL_NAME
+fi
 
 if [ -z "$DNS_FULL_NAME" ]; then
     print_message "DNS Full Name is empty" "$RED"
     exit 1
 fi
 
-python3 ./ladder.py --dns_name "$DNS_FULL_NAME"
+python3 ./ladder.py "--dns_name=$DNS_FULL_NAME" "${ladder_args[@]}" || exit $?
 
 docker run --rm --name certbot --net=host \
     -v "/etc/letsencrypt:/etc/letsencrypt" \

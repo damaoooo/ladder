@@ -426,11 +426,12 @@ class NICManager:
 if __name__ == "__main__":
     arg_parser = argparse.ArgumentParser()
     arg_parser.add_argument("--dns_name", type=str, help="The DNS name")
+    arg_parser.add_argument("-p", "--password", help="The password")
     args = arg_parser.parse_args()
 
     dns_name: str = args.dns_name
 
-    password = getpass.getpass("Please input the password:")
+    password = args.password if args.password is not None else getpass.getpass("Please input the password:")
 
     xray_name, cdn_name = create_dns_record(password, dns_name)
 
