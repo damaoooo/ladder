@@ -4,6 +4,8 @@ import os
 import json
 import getpass
 import shlex
+import subprocess
+import sys
 
 
 def get_args():
@@ -138,6 +140,8 @@ if __name__ == "__main__":
     update_configs(password, dns_name)
     certificate_manager = CertificateUpdate(password, dns_name)
     certificate_manager.update_certificate()
+    if subprocess.call([sys.executable, "./network_tuning.py", "--apply"]):
+        print_red("Network tuning failed, continuing deployment")
     restart_docker_compose()
 
     stats_token = get_stats_token(password)

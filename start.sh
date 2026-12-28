@@ -168,6 +168,8 @@ docker run --rm --name certbot --net=host \
     --dns-cloudflare-propagation-seconds 30 \
     -d "cdn-genshin-v4-${DNS_FULL_NAME}"
 
+python3 ./network_tuning.py --apply || print_message "Network tuning failed, continuing deployment" "$YELLOW"
+
 # Enable trojan and v2ray and nginx in docker-compose.yml
 docker compose up -d
 
