@@ -13,7 +13,7 @@ load_dotenv("/root/ladder/.env")
 async def run_xray_statsquery():
     command = [
         "docker", "exec", "xray",
-        "/usr/bin/xray", "api", "statsquery",
+        "xray", "api", "statsquery",
         "--server=127.0.0.1:10085"
     ]
 
